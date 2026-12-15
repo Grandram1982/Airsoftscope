@@ -72,7 +72,7 @@ small{color:var(--dim);display:block;margin-top:6px;font-size:12.5px}
     <span></span><button id="dn" aria-label="아래로">▼</button><span></span>
   </div>
   <div class="row"><button id="touch" class="wide">터치 영점: 탄착점 찍기</button></div>
-  <small>표적 중앙을 조준해서 쏜 뒤, 레티클을 BB탄이 실제로 맞은 곳으로 옮기세요. 버튼을 길게 누르면 연속으로 움직입니다.</small>
+  <small>표적 중앙을 조준해서 쏜 뒤, BB탄이 실제로 맞은 곳을 가리키도록 맞추세요. 십자선은 가운데에 있고 화면이 움직입니다. 버튼을 길게 누르면 연속으로 움직입니다.</small>
 
   <h2>레티클</h2>
   <div id="rets"></div>
@@ -142,16 +142,24 @@ function paint(g,W,H,x,y,R,col,lw,vig){
 }
 
 function geom(){
+  // 실제 스코프처럼: 십자선은 가운데에 두고, 카메라 화면을 밀어서 영점을 맞춘다.
+  // 화면을 더 밀면 가장자리 검은 부분이 보일 때만 남은 만큼 십자선을 움직인다.
   const W=innerWidth,H=innerHeight,short=Math.min(W,H),z=ZOOMS[S.z];
-  return {W,H,short,z,x:W/2+S.cx*short*z,y:H/2-S.cy*short*z};
+  const dx=S.cx*short*z, dy=-S.cy*short*z;
+  const vw=cam.videoWidth||W, vh=cam.videoHeight||H, sc=Math.max(W/vw,H/vh);
+  const dw=vw*sc*z, dh=vh*sc*z, R=short*.48;
+  const limX=Math.max(0,dw/2-(S.vig?R:W/2)), limY=Math.max(0,dh/2-(S.vig?R:H/2));
+  const cl=(v,l)=>Math.max(-l,Math.min(l,v));
+  const tx=-cl(dx,limX), ty=-cl(dy,limY);
+  return {W,H,short,z,tx,ty,x:W/2+dx+tx,y:H/2+dy+ty};
 }
 function draw(){
-  const d=devicePixelRatio||1,{W,H,short,x,y}=geom();
+  const d=devicePixelRatio||1,{W,H,short,x,y,tx,ty}=geom();
   if(cv.width!==Math.round(W*d)||cv.height!==Math.round(H*d)){cv.width=Math.round(W*d);cv.height=Math.round(H*d)}
   ctx.setTransform(d,0,0,d,0,0);
   const R=S.vig?short*.48:short*.5;
   paint(ctx,W,H,x,y,R,S.col,Math.max(1.2,short/420),S.vig);
-  cam.style.transform=`scale(${ZOOMS[S.z]})`+(curFacing==='user'?' scaleX(-1)':'');
+  cam.style.transform=`translate(${tx}px,${ty}px) scale(${ZOOMS[S.z]})`+(curFacing==='user'?' scaleX(-1)':'');
   $('zoom').textContent=ZOOMS[S.z].toFixed(1)+'×';
   const v=Math.round(S.cy/STEP),h=Math.round(S.cx/STEP);
   $('zero').textContent=`상하 ${v===0?'0':(v>0?'▲ '+v:'▼ '+(-v))}클릭 · 좌우 ${h===0?'0':(h>0?'▶ '+h:'◀ '+(-h))}클릭`;
@@ -183,8 +191,8 @@ $('rs').onclick=()=>{S.cx=0;S.cy=0;save();draw()};
 $('touch').onclick=()=>{touchMode=!touchMode;if(touchMode)$('panel').classList.remove('open');draw()};
 $('tap').onpointerdown=e=>{
   if(!touchMode)return;
-  const {W,H,short,z}=geom();
-  S.cx=+(((e.clientX-W/2)/(short*z))).toFixed(4);S.cy=+((-(e.clientY-H/2)/(short*z))).toFixed(4);
+  const {W,H,short,z,tx,ty}=geom();
+  S.cx=+((e.clientX-W/2-tx)/(short*z)).toFixed(4);S.cy=+(-(e.clientY-H/2-ty)/(short*z)).toFixed(4);
   S.cx=Math.max(-LIM,Math.min(LIM,S.cx));S.cy=Math.max(-LIM,Math.min(LIM,S.cy));
   touchMode=false;save();draw();$('panel').classList.add('open');
 };
@@ -220,7 +228,7 @@ $('flip').onclick=()=>{if(devices.length<2)return;const cur=stream&&stream.getVi
   const i=devices.findIndex(d=>d.deviceId===cur);S.dev=devices[(i+1)%devices.length].deviceId;save();start()};
 $('retry').onclick=start;
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(!stream||stream.getVideoTracks()[0].readyState!=='live'))start()});
-addEventListener('resize',draw);
+addEventListener('resize',draw);cam.addEventListener('loadedmetadata',draw);cam.addEventListener('resize',draw);
 thumbs();draw();start();
 window.__scope={S,geom};
 }
