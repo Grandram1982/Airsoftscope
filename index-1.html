@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>에어소프트 스코프</title>
+<meta name="theme-color" content="#000000">
+<style>
+:root{--acc:#ff5a36;--pan:rgba(14,14,14,.88);--ink:#f2f2f2;--dim:#9a9a9a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{margin:0;height:100%;background:#000;color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Noto Sans KR",sans-serif;overflow:hidden;touch-action:none}
+#cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;transform-origin:50% 50%;background:#000}
+#ret{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+#tap{position:fixed;inset:0}
+button{font:inherit;color:var(--ink);background:rgba(30,30,30,.8);border:1px solid rgba(255,255,255,.18);border-radius:10px;min-width:44px;min-height:44px;padding:0 12px;cursor:pointer}
+button:active{background:#444}
+button.on{background:var(--acc);border-color:var(--acc);color:#000;font-weight:700}
+#top{position:fixed;top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));display:flex;gap:8px;z-index:5}
+#zoom{font-weight:700;min-width:62px}
+#hint{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--acc);color:#000;font-weight:700;padding:10px 16px;border-radius:10px;display:none;z-index:6;text-align:center}
+#msg{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;text-align:center;padding:24px;z-index:7;background:#000}
+#msg p{max-width:420px;color:var(--dim)}
+#msg button{background:var(--acc);color:#000;font-weight:700;padding:0 22px}
+#panel{position:fixed;z-index:8;background:var(--pan);backdrop-filter:blur(8px);overflow-y:auto;padding:14px 14px max(14px,env(safe-area-inset-bottom));display:none;left:0;right:0;bottom:0;max-height:44vh;border-radius:16px 16px 0 0}
+#panel.open{display:block}
+@media (orientation:landscape){#panel{left:auto;top:0;width:330px;max-height:none;border-radius:16px 0 0 16px}}
+#panel h2{font-size:13px;color:var(--dim);font-weight:600;margin:14px 0 8px}
+#panel h2:first-of-type{margin-top:0}
+.head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.head b{font-size:17px}
+#rets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#rets button{padding:4px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;min-height:70px}
+#rets canvas{width:44px;height:44px}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.sw{width:44px;border-radius:50%;padding:0}
+.sw.on{outline:3px solid #fff;outline-offset:2px}
+#pad{display:grid;grid-template-columns:repeat(3,58px);grid-template-rows:repeat(3,52px);gap:6px;justify-content:center;margin:6px 0}
+#pad button{font-size:20px;padding:0}
+#pad .c{font-size:12px}
+#zero{text-align:center;font-variant-numeric:tabular-nums;color:var(--ink);margin:4px 0 8px}
+.wide{flex:1}
+small{color:var(--dim);display:block;margin-top:6px;font-size:12.5px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<video id="cam" autoplay playsinline muted></video>
+<div id="tap"></div>
+<canvas id="ret"></canvas>
+
+<div id="top">
+  <button id="zoom" aria-label="배율">1.0×</button>
+  <button id="fs" aria-label="전체화면">⛶</button>
+  <button id="menu" aria-label="설정">설정</button>
+</div>
+<div id="hint">BB탄이 맞은 지점을 화면에서 터치하세요<br><span style="font-weight:400">취소하려면 영점 패널의 '터치 영점' 다시 누르기</span></div>
+
+<div id="msg">
+  <b id="msgT">카메라를 켜는 중…</b>
+  <p id="msgP"></p>
+  <button id="retry">카메라 다시 시도</button>
+</div>
+
+<aside id="panel">
+  <div class="head"><b>스코프 설정</b><button id="close">닫기</button></div>
+
+  <h2>영점 조절 (1클릭 = 화면 짧은 변의 0.25%)</h2>
+  <div id="zero"></div>
+  <div id="pad">
+    <span></span><button id="up" aria-label="위로">▲</button><span></span>
+    <button id="lf" aria-label="왼쪽">◀</button><button id="rs" class="c">초기화</button><button id="rt" aria-label="오른쪽">▶</button>
+    <span></span><button id="dn" aria-label="아래로">▼</button><span></span>
+  </div>
+  <div class="row"><button id="touch" class="wide">터치 영점: 탄착점 찍기</button></div>
+  <small>표적 중앙을 조준해서 쏜 뒤, BB탄이 실제로 맞은 곳을 가리키도록 맞추세요. 십자선은 가운데에 있고 화면이 움직입니다. 버튼을 길게 누르면 연속으로 움직입니다.</small>
+
+  <h2>레티클</h2>
+  <div id="rets"></div>
+
+  <h2>레티클 색상</h2>
+  <div class="row" id="cols"></div>
+
+  <h2>화면</h2>
+  <div class="row">
+    <button id="vig" class="wide">스코프 테두리</button>
+    <button id="flip" class="wide">카메라 전환</button>
+  </div>
+</aside>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const cam=$('cam'),cv=$('ret'),ctx=cv.getContext('2d');
+const STEP=0.0025, ZOOMS=[1,1.5,2,3,4];
+const COLORS=[['#ff2a2a','빨강'],['#2bff5a','초록'],['#000000','검정'],['#ffffff','흰색']];
+const KEY='airsoftScope.v1';
+let S={ret:0,col:0,cx:0,cy:0,z:0,vig:true,dev:null};
+try{Object.assign(S,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+let touchMode=false, stream=null;
+
+/* ---------- reticles: draw(g, x, y, R, lw) ; R = scope radius in px ---------- */
+const line=(g,x1,y1,x2,y2,w)=>{g.lineWidth=w;g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke()};
+const dot=(g,x,y,r)=>{g.beginPath();g.arc(x,y,r,0,7);g.fill()};
+const ring=(g,x,y,r,w)=>{g.lineWidth=w;g.beginPath();g.arc(x,y,r,0,7);g.stroke()};
+const RETS=[
+ ['듀플렉스',(g,x,y,R,w)=>{const t=R*.3;
+   line(g,x-R*2,y,x-t,y,w*4);line(g,x+t,y,x+R*2,y,w*4);line(g,x,y-R*2,x,y-t,w*4);line(g,x,y+t,x,y+R*2,w*4);
+   line(g,x-t,y,x+t,y,w);line(g,x,y-t,x,y+t,w)}],
+ ['밀닷',(g,x,y,R,w)=>{line(g,x-R*2,y,x+R*2,y,w);line(g,x,y-R*2,x,y+R*2,w);
+   for(let i=1;i<=8;i++){const d=R*.1*i;[[d,0],[-d,0],[0,d],[0,-d]].forEach(([a,b])=>dot(g,x+a,y+b,w*1.6))}}],
+ ['레드닷',(g,x,y,R,w)=>{dot(g,x,y,Math.max(3,w*2.4))}],
+ ['서클닷',(g,x,y,R,w)=>{ring(g,x,y,R*.22,w*1.4);dot(g,x,y,Math.max(2.5,w*1.8));
+   [[1,0],[-1,0],[0,1],[0,-1]].forEach(([a,b])=>line(g,x+a*R*.22,y+b*R*.22,x+a*R*.27,y+b*R*.27,w*1.6))}],
+ ['쉐브론',(g,x,y,R,w)=>{const s=R*.07;g.lineWidth=w*1.6;g.beginPath();g.moveTo(x-s,y+s*1.1);g.lineTo(x,y);g.lineTo(x+s,y+s*1.1);g.stroke();
+   line(g,x,y+s*1.3,x,y+R*.75,w);[.25,.4,.55,.7].forEach((k,i)=>line(g,x-R*(.09-i*.015),y+R*k,x+R*(.09-i*.015),y+R*k,w*1.2))}],
+ ['저먼 #4',(g,x,y,R,w)=>{const t=R*.12;line(g,x-R*2,y,x-t,y,w*5);line(g,x+t,y,x+R*2,y,w*5);
+   g.lineWidth=w*5;g.beginPath();g.moveTo(x-w*2.5,y+R*2);g.lineTo(x-w*2.5,y+t);g.lineTo(x,y);g.lineTo(x+w*2.5,y+t);g.lineTo(x+w*2.5,y+R*2);g.fill();
+   line(g,x-t,y,x+t,y,w)}],
+ ['얇은 십자',(g,x,y,R,w)=>{line(g,x-R*2,y,x+R*2,y,w*.8);line(g,x,y-R*2,x,y+R*2,w*.8)}],
+ ['택티컬',(g,x,y,R,w)=>{const a=R*.05,b=R*.35;[[1,0],[-1,0],[0,1],[0,-1]].forEach(([p,q])=>{line(g,x+p*a,y+q*a,x+p*b,y+q*b,w*1.4);line(g,x+p*b,y+q*b,x+p*R*2,y+q*R*2,w*3.5)});
+   dot(g,x,y,w*1.2);[.15,.25].forEach(k=>{line(g,x-R*.025,y+R*k,x+R*.025,y+R*k,w);line(g,x+R*k,y-R*.025,x+R*k,y+R*.025,w)})}],
+];
+
+function paint(g,W,H,x,y,R,col,lw,vig){
+  g.clearRect(0,0,W,H);
+  const c=COLORS[col][0], outline=c==='#000000'?'rgba(255,255,255,.55)':'rgba(0,0,0,.6)';
+  g.save();
+  if(vig){ // clip reticle to tube, dark outside
+    g.beginPath();g.arc(W/2,H/2,R,0,Math.PI*2);g.clip();
+  }
+  g.lineCap='butt';
+  // outline pass then color pass for visibility on any background
+  g.strokeStyle=g.fillStyle=outline; g.save(); g.shadowColor=outline; g.shadowBlur=lw*2; RETS[S.ret][1](g,x,y,R,lw*1.5); g.restore();
+  g.strokeStyle=g.fillStyle=c; RETS[S.ret][1](g,x,y,R,lw);
+  g.restore();
+  if(vig){
+    g.save();g.fillStyle='#000';g.beginPath();g.rect(0,0,W,H);g.moveTo(W/2+R,H/2);g.arc(W/2,H/2,R,0,Math.PI*2,true);g.closePath();g.fill('evenodd');
+    const gr=g.createRadialGradient(W/2,H/2,R*.82,W/2,H/2,R);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(0,0,0,.85)');
+    g.fillStyle=gr;g.beginPath();g.arc(W/2,H/2,R,0,7);g.fill();g.restore();
+  }
+}
+
+function geom(){
+  // 실제 스코프처럼: 십자선은 가운데에 두고, 카메라 화면을 밀어서 영점을 맞춘다.
+  // 화면을 더 밀면 가장자리 검은 부분이 보일 때만 남은 만큼 십자선을 움직인다.
+  const W=innerWidth,H=innerHeight,short=Math.min(W,H),z=ZOOMS[S.z];
+  const dx=S.cx*short*z, dy=-S.cy*short*z;
+  const vw=cam.videoWidth||W, vh=cam.videoHeight||H, sc=Math.max(W/vw,H/vh);
+  const dw=vw*sc*z, dh=vh*sc*z, R=short*.48;
+  const limX=Math.max(0,dw/2-(S.vig?R:W/2)), limY=Math.max(0,dh/2-(S.vig?R:H/2));
+  const cl=(v,l)=>Math.max(-l,Math.min(l,v));
+  const tx=-cl(dx,limX), ty=-cl(dy,limY);
+  return {W,H,short,z,tx,ty,x:W/2+dx+tx,y:H/2+dy+ty};
+}
+function draw(){
+  const d=devicePixelRatio||1,{W,H,short,x,y,tx,ty}=geom();
+  if(cv.width!==Math.round(W*d)||cv.height!==Math.round(H*d)){cv.width=Math.round(W*d);cv.height=Math.round(H*d)}
+  ctx.setTransform(d,0,0,d,0,0);
+  const R=S.vig?short*.48:short*.5;
+  paint(ctx,W,H,x,y,R,S.col,Math.max(1.2,short/420),S.vig);
+  cam.style.transform=`translate(${tx}px,${ty}px) scale(${ZOOMS[S.z]})`+(curFacing==='user'?' scaleX(-1)':'');
+  $('zoom').textContent=ZOOMS[S.z].toFixed(1)+'×';
+  const v=Math.round(S.cy/STEP),h=Math.round(S.cx/STEP);
+  $('zero').textContent=`상하 ${v===0?'0':(v>0?'▲ '+v:'▼ '+(-v))}클릭 · 좌우 ${h===0?'0':(h>0?'▶ '+h:'◀ '+(-h))}클릭`;
+  $('vig').classList.toggle('on',S.vig);
+  $('touch').classList.toggle('on',touchMode);
+  $('hint').style.display=touchMode?'block':'none';
+  document.querySelectorAll('#rets button').forEach((b,i)=>b.classList.toggle('on',i===S.ret));
+  document.querySelectorAll('#cols button').forEach((b,i)=>b.classList.toggle('on',i===S.col));
+}
+
+/* ---------- reticle & colour pickers ---------- */
+$('rets').innerHTML=RETS.map((r,i)=>`<button data-i="${i}"><canvas width="88" height="88"></canvas>${r[0]}</button>`).join('');
+function thumbs(){document.querySelectorAll('#rets canvas').forEach((c,i)=>{const g=c.getContext('2d');const keep=S.ret;S.ret=i;
+  g.fillStyle='#222';paint(g,88,88,44,44,40,S.col===2?3:S.col,1.6,false);S.ret=keep})}
+$('rets').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.ret=+b.dataset.i;save();draw()};
+$('cols').innerHTML=COLORS.map((c,i)=>`<button class="sw" data-i="${i}" aria-label="${c[1]}" style="background:${c[0]}"></button>`).join('');
+$('cols').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.col=+b.dataset.i;save();thumbs();draw()};
+
+/* ---------- zeroing ---------- */
+const LIM=.5;
+function nudge(dx,dy){S.cx=Math.max(-LIM,Math.min(LIM,+(S.cx+dx*STEP).toFixed(4)));S.cy=Math.max(-LIM,Math.min(LIM,+(S.cy+dy*STEP).toFixed(4)));save();draw()}
+[['up',0,1],['dn',0,-1],['lf',-1,0],['rt',1,0]].forEach(([id,dx,dy])=>{
+  const b=$(id);let t1,t2;
+  const stop=()=>{clearTimeout(t1);clearInterval(t2)};
+  b.onpointerdown=e=>{e.preventDefault();nudge(dx,dy);t1=setTimeout(()=>t2=setInterval(()=>nudge(dx,dy),70),400)};
+  b.onpointerup=b.onpointerleave=b.onpointercancel=stop;
+});
+$('rs').onclick=()=>{S.cx=0;S.cy=0;save();draw()};
+$('touch').onclick=()=>{touchMode=!touchMode;if(touchMode)$('panel').classList.remove('open');draw()};
+$('tap').onpointerdown=e=>{
+  if(!touchMode)return;
+  const {W,H,short,z,tx,ty}=geom();
+  S.cx=+((e.clientX-W/2-tx)/(short*z)).toFixed(4);S.cy=+(-(e.clientY-H/2-ty)/(short*z)).toFixed(4);
+  S.cx=Math.max(-LIM,Math.min(LIM,S.cx));S.cy=Math.max(-LIM,Math.min(LIM,S.cy));
+  touchMode=false;save();draw();$('panel').classList.add('open');
+};
+
+/* ---------- controls ---------- */
+$('menu').onclick=()=>{$('panel').classList.toggle('open');touchMode=false;draw()};
+$('close').onclick=()=>$('panel').classList.remove('open');
+$('zoom').onclick=()=>{S.z=(S.z+1)%ZOOMS.length;save();draw()};
+$('vig').onclick=()=>{S.vig=!S.vig;save();draw()};
+$('fs').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else{await document.documentElement.requestFullscreen({navigationUI:'hide'})}}catch(e){}};
+
+/* ---------- camera ---------- */
+let curFacing='environment', devices=[];
+function showMsg(t,p){$('msgT').textContent=t;$('msgP').textContent=p||'';$('msg').style.display='flex'}
+async function start(){
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){showMsg('이 환경에서는 카메라를 쓸 수 없어요','https 주소나 스코프 앱 안에서 열어 주세요.');return}
+  const v={width:{ideal:1920},height:{ideal:1080}};
+  if(S.dev)v.deviceId={exact:S.dev};else v.facingMode={ideal:'environment'};
+  try{stream=await navigator.mediaDevices.getUserMedia({video:v,audio:false})}
+  catch(e){
+    if(S.dev){S.dev=null;save();return start()}
+    showMsg('카메라를 켤 수 없어요',e.name==='NotAllowedError'?'카메라 권한을 허용해 주세요. (설정 → 앱 → 스코프 → 권한)':String(e.message||e.name));return;
+  }
+  cam.srcObject=stream;$('msg').style.display='none';
+  const st=stream.getVideoTracks()[0].getSettings();curFacing=st.facingMode||'environment';
+  try{devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput')}catch(e){}
+  $('flip').style.display=devices.length>1?'':'none';
+  draw();
+  try{if('wakeLock' in navigator)await navigator.wakeLock.request('screen')}catch(e){}
+}
+$('flip').onclick=()=>{if(devices.length<2)return;const cur=stream&&stream.getVideoTracks()[0].getSettings().deviceId;
+  const i=devices.findIndex(d=>d.deviceId===cur);S.dev=devices[(i+1)%devices.length].deviceId;save();start()};
+$('retry').onclick=start;
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(!stream||stream.getVideoTracks()[0].readyState!=='live'))start()});
+addEventListener('resize',draw);cam.addEventListener('loadedmetadata',draw);cam.addEventListener('resize',draw);
+thumbs();draw();start();
+window.__scope={S,geom};
+}
+</script>
+</body>
+</html>
