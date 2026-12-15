@@ -17,7 +17,17 @@ html,body{margin:0;height:100%;background:#23271a;color:var(--ink);font:15px/1.4
 button{font:inherit;color:var(--ink);background:var(--btn);border:1px solid var(--line);border-radius:6px;min-width:44px;min-height:44px;padding:0 12px;cursor:pointer}
 button:active{background:#4a5236}
 button.on{background:var(--acc);border-color:var(--acc);color:#000;font-weight:700}
-#top{position:fixed;top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));display:flex;gap:8px;z-index:5}
+#top{position:fixed;top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));display:flex;gap:6px;z-index:5}
+#top button{padding:0 10px}
+#rec{color:#ff5b4a}
+#rec.on{background:#b3261e;border-color:#ff5b4a;color:#fff;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{background:#6e1712}}
+#saved{position:fixed;inset:0;z-index:10;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.5);padding:16px}
+#saved.open{display:flex}
+#saved>div{background:var(--pan);border:1px solid var(--line);border-radius:12px;padding:16px;width:min(380px,100%);display:flex;flex-direction:column;gap:10px}
+#saved .row button{flex:1}
+#savedInfo{color:var(--dim);font-size:14px}
+#ver{color:var(--dim);font-size:12px;margin-top:14px;text-align:center}
 #top button{font-family:var(--mil);letter-spacing:.5px}
 #zoom{min-width:62px}
 #toast{position:fixed;left:50%;top:max(70px,calc(env(safe-area-inset-top) + 60px));transform:translateX(-50%);font-family:var(--mil);background:var(--btn);border:1px solid var(--line);color:var(--acc);padding:8px 16px;border-radius:6px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:6}
@@ -62,9 +72,17 @@ small{color:var(--dim);display:block;margin-top:6px;font-size:12.5px}
   <button id="zoom" aria-label="배율">1.0×</button>
   <button id="rnext" aria-label="레티클 고르기">레티클</button>
   <button id="fs" aria-label="전체화면">⛶</button>
+  <button id="rec" aria-label="녹화">● 녹화</button>
   <button id="menu" aria-label="설정">설정</button>
 </div>
 <div id="toast"></div>
+<div id="saved"><div>
+  <div class="head"><b>녹화 완료</b></div>
+  <div id="savedInfo"></div>
+  <div class="row"><button id="svSave">폰에 저장</button><button id="svShare">공유</button></div>
+  <div class="row"><button id="svDrop">버리기</button></div>
+  <small>저장한 영상은 '내 파일 → 다운로드' 폴더에 들어가요.</small>
+</div></div>
 <div id="rpick"><div>
   <div class="head"><b>레티클 선택</b><button id="rclose">닫기</button></div>
   <div id="rgrid" class="grid"></div>
@@ -110,6 +128,13 @@ small{color:var(--dim);display:block;margin-top:6px;font-size:12.5px}
   <div class="row" style="margin-top:6px">
     <button id="geo" class="wide">위치·바람 표시</button>
   </div>
+
+  <h2>녹화</h2>
+  <div class="row">
+    <button id="mic" class="wide">소리도 같이 녹화</button>
+  </div>
+  <small>위쪽 '● 녹화'를 누르면 화면에 보이는 그대로(레티클·테두리·위치·바람 표시 포함) 녹화돼요. 1분에 약 30MB예요.</small>
+  <div id="ver"></div>
 </aside>
 
 <script>
@@ -119,7 +144,7 @@ const cam=$('cam'),cv=$('ret'),ctx=cv.getContext('2d');
 const STEP=0.0025, PRESETS=[1,2,4,8];
 const COLORS=[['#ff2a2a','빨강'],['#2bff5a','초록'],['#000000','검정'],['#ffffff','흰색']];
 const KEY='airsoftScope.v1';
-let S={ret:0,col:0,cx:0,cy:0,mag:1,vig:true,hw:true,geo:true,bg:0,dev:null};
+let S={ret:0,col:0,cx:0,cy:0,mag:1,vig:true,hw:true,geo:true,bg:0,mic:true,dev:null};
 try{Object.assign(S,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
 if(typeof S.mag!=='number')S.mag=[1,1.5,2,3,4][S.z]||1;
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
@@ -325,7 +350,7 @@ function draw(){
   $('hwz').classList.toggle('on',S.hw);$('hwz').style.display=hwCap?'':'none';
   const v=Math.round(S.cy/STEP),h=Math.round(S.cx/STEP);
   $('zero').textContent=`상하 ${v===0?'0':(v>0?'▲ '+v:'▼ '+(-v))}클릭 · 좌우 ${h===0?'0':(h>0?'▶ '+h:'◀ '+(-h))}클릭`;
-  $('vig').classList.toggle('on',S.vig);$('geo').classList.toggle('on',S.geo);
+  $('vig').classList.toggle('on',S.vig);$('mic').classList.toggle('on',S.mic);$('geo').classList.toggle('on',S.geo);
   $('touch').classList.toggle('on',touchMode);
   $('hint').style.display=touchMode?'block':'none';
   document.querySelectorAll('#rets button,#rgrid button').forEach(b=>b.classList.toggle('on',+b.dataset.i===S.ret));
@@ -406,6 +431,73 @@ $('hwz').onclick=()=>{S.hw=!S.hw;save();applyHw();setMag(S.mag);toast(S.hw?'카�
 $('vig').onclick=()=>{S.vig=!S.vig;save();draw()};
 $('fs').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else{await document.documentElement.requestFullscreen({navigationUI:'hide'})}}catch(e){}};
 
+/* ---------- 녹화: 카메라 + 화면 그림을 한 캔버스에 합쳐서 녹화 ---------- */
+let rec=null,recBlob=null,recName='',recT0=0,recTimer=null;
+const rc=document.createElement('canvas'),rx=rc.getContext('2d');
+function recFrame(){
+  if(!rec)return;
+  const {W,H,tx,ty,dz}=geom(),k=rc.width/W;
+  rx.setTransform(1,0,0,1,0,0);rx.fillStyle='#000';rx.fillRect(0,0,rc.width,rc.height);
+  const vw=cam.videoWidth,vh=cam.videoHeight;
+  if(vw){const sc=Math.max(W/vw,H/vh)*dz;
+    rx.setTransform(k,0,0,k,0,0);rx.translate(W/2+tx,H/2+ty);rx.scale(curFacing==='user'?-sc:sc,sc);rx.drawImage(cam,-vw/2,-vh/2)}
+  rx.setTransform(1,0,0,1,0,0);rx.drawImage(cv,0,0,rc.width,rc.height);
+  requestAnimationFrame(recFrame);
+}
+function pickType(){for(const t of['video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'])if(window.MediaRecorder&&MediaRecorder.isTypeSupported(t))return t;return ''}
+const fmtT=ms=>{const t=Math.floor(ms/1000);return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0')};
+async function recStart(){
+  if(!window.MediaRecorder||!rc.captureStream){toast('이 브라우저는 녹화를 지원하지 않아요');return}
+  if(!stream){toast('카메라가 켜져 있지 않아요');return}
+  const W=innerWidth,H=innerHeight,k=1280/Math.max(W,H);   // 긴 변 1280px
+  rc.width=Math.round(W*k/2)*2;rc.height=Math.round(H*k/2)*2;
+  const out=rc.captureStream(30);
+  if(S.mic){try{const a=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false}});a.getAudioTracks().forEach(t=>out.addTrack(t))}catch(e){toast('마이크 권한이 없어 소리 없이 녹화해요')}}
+  const type=pickType(),chunks=[];
+  try{rec=new MediaRecorder(out,{mimeType:type||undefined,videoBitsPerSecond:4e6})}catch(e){rec=new MediaRecorder(out)}
+  const ext=(rec.mimeType||type).includes('mp4')?'mp4':'webm';
+  const d=new Date(),z=n=>String(n).padStart(2,'0');
+  recName=`scope_${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.${ext}`;
+  rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data)};
+  rec.onstop=()=>{
+    out.getTracks().forEach(t=>t.stop());
+    recBlob=new Blob(chunks,{type:(rec&&rec.mimeType)||type||'video/webm'});rec=null;
+    clearInterval(recTimer);$('rec').classList.remove('on');$('rec').textContent='● 녹화';
+    $('savedInfo').textContent=`${recName} · ${fmtT(Date.now()-recT0)} · ${(recBlob.size/1048576).toFixed(1)}MB`;
+    $('svShare').style.display=navigator.canShare&&navigator.canShare({files:[new File([recBlob],recName,{type:recBlob.type})]})?'':'none';
+    $('saved').classList.add('open');
+  };
+  rec.start(1000);recT0=Date.now();requestAnimationFrame(recFrame);
+  $('rec').classList.add('on');$('rec').textContent='■ 00:00';
+  recTimer=setInterval(()=>$('rec').textContent='■ '+fmtT(Date.now()-recT0),500);
+}
+function recStop(){if(rec&&rec.state!=='inactive')rec.stop()}
+$('rec').onclick=()=>rec?recStop():recStart();
+$('svSave').onclick=()=>{if(!recBlob)return;const u=URL.createObjectURL(recBlob),a=document.createElement('a');a.href=u;a.download=recName;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);toast('다운로드 폴더에 저장했어요')};
+$('svShare').onclick=async()=>{try{await navigator.share({files:[new File([recBlob],recName,{type:recBlob.type})],title:recName})}catch(e){}};
+$('svDrop').onclick=()=>{recBlob=null;$('saved').classList.remove('open')};
+$('saved').onclick=e=>{if(e.target.id==='saved')$('saved').classList.remove('open')};
+$('mic').onclick=()=>{S.mic=!S.mic;save();draw()};
+addEventListener('pagehide',recStop);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)recStop()});
+
+/* ---------- 자동 업데이트: 열 때마다 서버의 새 버전을 확인 ---------- */
+const VER='8';
+$('ver').textContent='버전 '+VER;
+(async()=>{
+  if(location.protocol!=='https:'||location.hostname.endsWith('androidplatform.net'))return;
+  try{
+    const url=location.href.split('#')[0].split('?')[0];
+    const t=await (await fetch(url,{cache:'no-store'})).text();
+    const m=t.match(/const VER='([^']+)'/);
+    if(m&&m[1]!==VER&&sessionStorage.getItem('upd')!==m[1]){
+      sessionStorage.setItem('upd',m[1]);
+      await fetch(url,{cache:'reload'});       // 폰에 저장된 옛 사본을 새 것으로 교체
+      location.replace(url+location.hash);
+    }
+  }catch(e){}
+})();
+
 /* ---------- GPS · 바람 · 나침반 ---------- */
 let geo={lat:null,lon:null,acc:null,alt:null,err:null},wx={spd:null,dir:null,gust:null,elev:null,t:0,at:null,busy:false,err:null},hdg=null,geoId=null,lastHd=0;
 function km(a,b){const d=Math.PI/180,x=(b.lon-a.lon)*d*Math.cos((a.lat+b.lat)*d/2),y=(b.lat-a.lat)*d;return Math.hypot(x,y)*6371}
@@ -474,7 +566,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(!stream|
 addEventListener('resize',draw);cam.addEventListener('loadedmetadata',draw);cam.addEventListener('resize',draw);
 thumbs();draw();start();startGeo();
 try{document.fonts.ready.then(draw)}catch(e){}
-window.__scope={S,geom,geo,wx,toMGRS,setHdg:v=>{hdg=v;draw()}};
+window.__scope={S,geom,geo,wx,toMGRS,blob:()=>recBlob,setHdg:v=>{hdg=v;draw()}};
 }
 </script>
 </body>
