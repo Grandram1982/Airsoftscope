@@ -4,21 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>에어소프트 스코프</title>
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#23271a">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
-:root{--acc:#ff5a36;--pan:rgba(14,14,14,.88);--ink:#f2f2f2;--dim:#9a9a9a}
+:root{--acc:#c2b280;--pan:rgba(30,34,22,.92);--ink:#ece6cf;--dim:#a39d82;--btn:rgba(42,47,30,.85);--line:#6b7350;--mil:"Black Ops One",Impact,system-ui,sans-serif}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
-html,body{margin:0;height:100%;background:#000;color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Noto Sans KR",sans-serif;overflow:hidden;touch-action:none}
+html,body{margin:0;height:100%;background:#23271a;color:var(--ink);font:15px/1.4 system-ui,-apple-system,"Noto Sans KR",sans-serif;overflow:hidden;touch-action:none}
 #cam{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;transform-origin:50% 50%;background:#000}
 #ret{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
 #tap{position:fixed;inset:0}
-button{font:inherit;color:var(--ink);background:rgba(30,30,30,.8);border:1px solid rgba(255,255,255,.18);border-radius:10px;min-width:44px;min-height:44px;padding:0 12px;cursor:pointer}
-button:active{background:#444}
+button{font:inherit;color:var(--ink);background:var(--btn);border:1px solid var(--line);border-radius:6px;min-width:44px;min-height:44px;padding:0 12px;cursor:pointer}
+button:active{background:#4a5236}
 button.on{background:var(--acc);border-color:var(--acc);color:#000;font-weight:700}
 #top{position:fixed;top:max(10px,env(safe-area-inset-top));right:max(10px,env(safe-area-inset-right));display:flex;gap:8px;z-index:5}
-#zoom{font-weight:700;min-width:62px}
+#top button{font-family:var(--mil);letter-spacing:.5px}
+#zoom{min-width:62px}
+#toast{position:fixed;left:50%;top:max(70px,calc(env(safe-area-inset-top) + 60px));transform:translateX(-50%);font-family:var(--mil);background:var(--btn);border:1px solid var(--line);color:var(--acc);padding:8px 16px;border-radius:6px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:6}
+#toast.show{opacity:1}
 #hint{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--acc);color:#000;font-weight:700;padding:10px 16px;border-radius:10px;display:none;z-index:6;text-align:center}
-#msg{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;text-align:center;padding:24px;z-index:7;background:#000}
+#msg{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;text-align:center;padding:24px;z-index:7;background:#23271a}
 #msg p{max-width:420px;color:var(--dim)}
 #msg button{background:var(--acc);color:#000;font-weight:700;padding:0 22px}
 #panel{position:fixed;z-index:8;background:var(--pan);backdrop-filter:blur(8px);overflow-y:auto;padding:14px 14px max(14px,env(safe-area-inset-bottom));display:none;left:0;right:0;bottom:0;max-height:44vh;border-radius:16px 16px 0 0}
@@ -27,7 +32,7 @@ button.on{background:var(--acc);border-color:var(--acc);color:#000;font-weight:7
 #panel h2{font-size:13px;color:var(--dim);font-weight:600;margin:14px 0 8px}
 #panel h2:first-of-type{margin-top:0}
 .head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
-.head b{font-size:17px}
+.head b{font-size:18px;font-family:var(--mil);color:var(--acc);font-weight:400;letter-spacing:.5px}
 #rets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
 #rets button{padding:4px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;min-height:70px}
 #rets canvas{width:44px;height:44px}
@@ -50,9 +55,11 @@ small{color:var(--dim);display:block;margin-top:6px;font-size:12.5px}
 
 <div id="top">
   <button id="zoom" aria-label="배율">1.0×</button>
+  <button id="rnext" aria-label="레티클 바꾸기">레티클</button>
   <button id="fs" aria-label="전체화면">⛶</button>
   <button id="menu" aria-label="설정">설정</button>
 </div>
+<div id="toast"></div>
 <div id="hint">BB탄이 맞은 지점을 화면에서 터치하세요<br><span style="font-weight:400">취소하려면 영점 패널의 '터치 영점' 다시 누르기</span></div>
 
 <div id="msg">
@@ -74,7 +81,7 @@ small{color:var(--dim);display:block;margin-top:6px;font-size:12.5px}
   <div class="row"><button id="touch" class="wide">터치 영점: 탄착점 찍기</button></div>
   <small>표적 중앙을 조준해서 쏜 뒤, BB탄이 실제로 맞은 곳을 가리키도록 맞추세요. 십자선은 가운데에 있고 화면이 움직입니다. 버튼을 길게 누르면 연속으로 움직입니다.</small>
 
-  <h2>레티클</h2>
+  <h2>레티클 (위쪽 '레티클' 버튼으로도 바꿀 수 있어요)</h2>
   <div id="rets"></div>
 
   <h2>레티클 색상</h2>
@@ -134,11 +141,44 @@ function paint(g,W,H,x,y,R,col,lw,vig){
   g.strokeStyle=g.fillStyle=outline; g.save(); g.shadowColor=outline; g.shadowBlur=lw*2; RETS[S.ret][1](g,x,y,R,lw*1.5); g.restore();
   g.strokeStyle=g.fillStyle=c; RETS[S.ret][1](g,x,y,R,lw);
   g.restore();
-  if(vig){
-    g.save();g.fillStyle='#000';g.beginPath();g.rect(0,0,W,H);g.moveTo(W/2+R,H/2);g.arc(W/2,H/2,R,0,Math.PI*2,true);g.closePath();g.fill('evenodd');
+  if(vig&&g===ctx){
+    g.save();
+    g.fillStyle=camo(g);g.beginPath();g.rect(0,0,W,H);g.moveTo(W/2+R,H/2);g.arc(W/2,H/2,R,0,Math.PI*2,true);g.closePath();g.fill('evenodd');
+    const sh=g.createRadialGradient(W/2,H/2,R,W/2,H/2,Math.hypot(W,H)/2);sh.addColorStop(0,'rgba(0,0,0,.55)');sh.addColorStop(.25,'rgba(0,0,0,.1)');sh.addColorStop(1,'rgba(0,0,0,.45)');
+    g.fillStyle=sh;g.fill('evenodd');
+    // 렌즈 안쪽 그림자
     const gr=g.createRadialGradient(W/2,H/2,R*.82,W/2,H/2,R);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(0,0,0,.85)');
-    g.fillStyle=gr;g.beginPath();g.arc(W/2,H/2,R,0,7);g.fill();g.restore();
+    g.fillStyle=gr;g.beginPath();g.arc(W/2,H/2,R,0,Math.PI*2);g.fill();
+    // 금속 테두리
+    const rw=Math.max(6,R*.06);
+    g.lineWidth=rw;g.strokeStyle='#15170f';g.beginPath();g.arc(W/2,H/2,R+rw/2,0,Math.PI*2);g.stroke();
+    g.lineWidth=1.5;g.strokeStyle='#6b7350';g.beginPath();g.arc(W/2,H/2,R+rw,0,Math.PI*2);g.stroke();
+    g.strokeStyle='rgba(194,178,128,.35)';g.beginPath();g.arc(W/2,H/2,R+1,0,Math.PI*2);g.stroke();
+    // 테두리 눈금 (10도마다, 90도마다 길게)
+    g.strokeStyle='#8d8766';
+    for(let a=0;a<36;a++){const t=a*Math.PI/18,l=a%9===0?rw*1.6:rw*.7;g.lineWidth=a%9===0?2:1;
+      g.beginPath();g.moveTo(W/2+Math.cos(t)*(R+rw+3),H/2+Math.sin(t)*(R+rw+3));g.lineTo(W/2+Math.cos(t)*(R+rw+3+l),H/2+Math.sin(t)*(R+rw+3+l));g.stroke()}
+    // HUD 글씨
+    const v=Math.round(S.cy/STEP),h=Math.round(S.cx/STEP),fs=Math.max(12,Math.round(Math.min(W,H)/28));
+    g.font=`${fs}px ${getComputedStyle(document.documentElement).getPropertyValue('--mil')}`;g.textAlign='center';g.textBaseline='top';g.fillStyle='#c2b280';
+    const lines=[`MAG ${ZOOMS[S.z].toFixed(1)}X   ELEV ${v>=0?'+':''}${v}   WIND ${h>=0?'+':''}${h}`,RETS[S.ret][0]];
+    const ty0=H/2+R+rw*2+fs*.8;
+    if(ty0+fs*2.6<H){lines.forEach((t,i)=>{g.globalAlpha=i?0.7:1;g.fillText(t,W/2,ty0+i*fs*1.4)})}
+    else{g.textAlign='left';g.fillText(lines[0],12,H-fs*1.6)}
+    g.restore();
   }
+}
+let camoPat=null;
+function camo(g){
+  if(camoPat)return camoPat;
+  const N=360,c=document.createElement('canvas');c.width=c.height=N;const q=c.getContext('2d');
+  q.fillStyle='#3a4029';q.fillRect(0,0,N,N);
+  let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+  const cols=['#2b301e','#4a5134','#202416','#55583a'];
+  for(let i=0;i<70;i++){const x=rnd()*N,y=rnd()*N,rx=14+rnd()*40,ry=8+rnd()*24,r=rnd()*Math.PI;q.fillStyle=cols[i%4];
+    for(const ox of[-N,0,N])for(const oy of[-N,0,N]){q.beginPath();q.ellipse(x+ox,y+oy,rx,ry,r,0,Math.PI*2);q.fill()}}
+  const id=q.getImageData(0,0,N,N),d=id.data;for(let i=0;i<d.length;i+=4){const n=(rnd()-.5)*14;d[i]+=n;d[i+1]+=n;d[i+2]+=n}q.putImageData(id,0,0);
+  return camoPat=g.createPattern(c,'repeat');
 }
 
 function geom(){
@@ -198,6 +238,8 @@ $('tap').onpointerdown=e=>{
 };
 
 /* ---------- controls ---------- */
+let tt;function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('show'),1200)}
+$('rnext').onclick=()=>{S.ret=(S.ret+1)%RETS.length;save();draw();toast(RETS[S.ret][0])};
 $('menu').onclick=()=>{$('panel').classList.toggle('open');touchMode=false;draw()};
 $('close').onclick=()=>$('panel').classList.remove('open');
 $('zoom').onclick=()=>{S.z=(S.z+1)%ZOOMS.length;save();draw()};
@@ -230,6 +272,7 @@ $('retry').onclick=start;
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(!stream||stream.getVideoTracks()[0].readyState!=='live'))start()});
 addEventListener('resize',draw);cam.addEventListener('loadedmetadata',draw);cam.addEventListener('resize',draw);
 thumbs();draw();start();
+try{document.fonts.ready.then(draw)}catch(e){}
 window.__scope={S,geom};
 }
 </script>
