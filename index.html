@@ -33,9 +33,14 @@ button.on{background:var(--acc);border-color:var(--acc);color:#000;font-weight:7
 #panel h2:first-of-type{margin-top:0}
 .head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
 .head b{font-size:18px;font-family:var(--mil);color:var(--acc);font-weight:400;letter-spacing:.5px}
-#rets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
-#rets button{padding:4px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;min-height:70px}
-#rets canvas{width:44px;height:44px}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.grid button{padding:4px;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;min-height:70px;line-height:1.15}
+.grid canvas{width:44px;height:44px;border-radius:4px}
+#rpick{position:fixed;inset:0;z-index:9;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.45);padding:16px}
+#rpick.open{display:flex}
+#rpick>div{background:var(--pan);border:1px solid var(--line);border-radius:12px;padding:14px;width:min(440px,100%)}
+#rpick .grid button{min-height:96px;font-size:12.5px}
+#rpick .grid canvas{width:62px;height:62px}
 .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .sw{width:44px;border-radius:50%;padding:0}
 .sw.on{outline:3px solid #fff;outline-offset:2px}
@@ -55,11 +60,15 @@ small{color:var(--dim);display:block;margin-top:6px;font-size:12.5px}
 
 <div id="top">
   <button id="zoom" aria-label="배율">1.0×</button>
-  <button id="rnext" aria-label="레티클 바꾸기">레티클</button>
+  <button id="rnext" aria-label="레티클 고르기">레티클</button>
   <button id="fs" aria-label="전체화면">⛶</button>
   <button id="menu" aria-label="설정">설정</button>
 </div>
 <div id="toast"></div>
+<div id="rpick"><div>
+  <div class="head"><b>레티클 선택</b><button id="rclose">닫기</button></div>
+  <div id="rgrid" class="grid"></div>
+</div></div>
 <div id="hint">BB탄이 맞은 지점을 화면에서 터치하세요<br><span style="font-weight:400">취소하려면 영점 패널의 '터치 영점' 다시 누르기</span></div>
 
 <div id="msg">
@@ -81,16 +90,25 @@ small{color:var(--dim);display:block;margin-top:6px;font-size:12.5px}
   <div class="row"><button id="touch" class="wide">터치 영점: 탄착점 찍기</button></div>
   <small>표적 중앙을 조준해서 쏜 뒤, BB탄이 실제로 맞은 곳을 가리키도록 맞추세요. 십자선은 가운데에 있고 화면이 움직입니다. 버튼을 길게 누르면 연속으로 움직입니다.</small>
 
-  <h2>레티클 (위쪽 '레티클' 버튼으로도 바꿀 수 있어요)</h2>
-  <div id="rets"></div>
+  <h2>레티클</h2>
+  <div id="rets" class="grid"></div>
 
   <h2>레티클 색상</h2>
   <div class="row" id="cols"></div>
 
-  <h2>화면</h2>
+  <h2>배경 무늬</h2>
+  <div id="bgs" class="grid"></div>
+
+  <h2>화면 · 배율은 두 손가락을 벌리거나 오므려서 조절</h2>
   <div class="row">
     <button id="vig" class="wide">스코프 테두리</button>
     <button id="flip" class="wide">카메라 전환</button>
+  </div>
+  <div class="row" style="margin-top:6px">
+    <button id="hwz" class="wide">카메라 자체 줌 (고화질)</button>
+  </div>
+  <div class="row" style="margin-top:6px">
+    <button id="geo" class="wide">위치·바람 표시</button>
   </div>
 </aside>
 
@@ -98,11 +116,12 @@ small{color:var(--dim);display:block;margin-top:6px;font-size:12.5px}
 {
 const $=id=>document.getElementById(id);
 const cam=$('cam'),cv=$('ret'),ctx=cv.getContext('2d');
-const STEP=0.0025, ZOOMS=[1,1.5,2,3,4];
+const STEP=0.0025, PRESETS=[1,2,4,8];
 const COLORS=[['#ff2a2a','빨강'],['#2bff5a','초록'],['#000000','검정'],['#ffffff','흰색']];
 const KEY='airsoftScope.v1';
-let S={ret:0,col:0,cx:0,cy:0,z:0,vig:true,dev:null};
+let S={ret:0,col:0,cx:0,cy:0,mag:1,vig:true,hw:true,geo:true,bg:0,dev:null};
 try{Object.assign(S,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){}
+if(typeof S.mag!=='number')S.mag=[1,1.5,2,3,4][S.z]||1;
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 let touchMode=false, stream=null;
 
@@ -144,7 +163,7 @@ function paint(g,W,H,x,y,R,col,lw,vig){
   if(vig&&g===ctx){
     g.save();
     g.fillStyle=camo(g);g.beginPath();g.rect(0,0,W,H);g.moveTo(W/2+R,H/2);g.arc(W/2,H/2,R,0,Math.PI*2,true);g.closePath();g.fill('evenodd');
-    const sh=g.createRadialGradient(W/2,H/2,R,W/2,H/2,Math.hypot(W,H)/2);sh.addColorStop(0,'rgba(0,0,0,.55)');sh.addColorStop(.25,'rgba(0,0,0,.1)');sh.addColorStop(1,'rgba(0,0,0,.45)');
+    const sh=g.createRadialGradient(W/2,H/2,R,W/2,H/2,Math.hypot(W,H)/2);const k=BGS[S.bg].light?.5:1;sh.addColorStop(0,`rgba(0,0,0,${.55*k})`);sh.addColorStop(.25,`rgba(0,0,0,${.1*k})`);sh.addColorStop(1,`rgba(0,0,0,${.4*k})`);
     g.fillStyle=sh;g.fill('evenodd');
     // 렌즈 안쪽 그림자
     const gr=g.createRadialGradient(W/2,H/2,R*.82,W/2,H/2,R);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(0,0,0,.85)');
@@ -158,63 +177,174 @@ function paint(g,W,H,x,y,R,col,lw,vig){
     g.strokeStyle='#8d8766';
     for(let a=0;a<36;a++){const t=a*Math.PI/18,l=a%9===0?rw*1.6:rw*.7;g.lineWidth=a%9===0?2:1;
       g.beginPath();g.moveTo(W/2+Math.cos(t)*(R+rw+3),H/2+Math.sin(t)*(R+rw+3));g.lineTo(W/2+Math.cos(t)*(R+rw+3+l),H/2+Math.sin(t)*(R+rw+3+l));g.stroke()}
-    // HUD 글씨
-    const v=Math.round(S.cy/STEP),h=Math.round(S.cx/STEP),fs=Math.max(12,Math.round(Math.min(W,H)/28));
-    g.font=`${fs}px ${getComputedStyle(document.documentElement).getPropertyValue('--mil')}`;g.textAlign='center';g.textBaseline='top';g.fillStyle='#c2b280';
-    const lines=[`MAG ${ZOOMS[S.z].toFixed(1)}X   ELEV ${v>=0?'+':''}${v}   WIND ${h>=0?'+':''}${h}`,RETS[S.ret][0]];
-    const ty0=H/2+R+rw*2+fs*.8;
-    if(ty0+fs*2.6<H){lines.forEach((t,i)=>{g.globalAlpha=i?0.7:1;g.fillText(t,W/2,ty0+i*fs*1.4)})}
-    else{g.textAlign='left';g.fillText(lines[0],12,H-fs*1.6)}
     g.restore();
   }
+  if(g===ctx){g.save();hud(g,W,H,R,vig?Math.max(6,R*.06):0);g.restore()}
 }
-let camoPat=null;
-function camo(g){
-  if(camoPat)return camoPat;
-  const N=360,c=document.createElement('canvas');c.width=c.height=N;const q=c.getContext('2d');
-  q.fillStyle='#3a4029';q.fillRect(0,0,N,N);
-  let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
-  const cols=['#2b301e','#4a5134','#202416','#55583a'];
-  for(let i=0;i<70;i++){const x=rnd()*N,y=rnd()*N,rx=14+rnd()*40,ry=8+rnd()*24,r=rnd()*Math.PI;q.fillStyle=cols[i%4];
-    for(const ox of[-N,0,N])for(const oy of[-N,0,N]){q.beginPath();q.ellipse(x+ox,y+oy,rx,ry,r,0,Math.PI*2);q.fill()}}
-  const id=q.getImageData(0,0,N,N),d=id.data;for(let i=0;i<d.length;i+=4){const n=(rnd()-.5)*14;d[i]+=n;d[i+1]+=n;d[i+2]+=n}q.putImageData(id,0,0);
-  return camoPat=g.createPattern(c,'repeat');
+/* ---------- HUD: 배율·영점 / GPS / 바람 ---------- */
+const DIR8=['북','북동','동','남동','남','남서','서','북서'];
+const dirName=d=>DIR8[Math.round(((d%360)+360)%360/45)%8];
+function hud(g,W,H,R,rw){
+  const fs=Math.max(12,Math.round(Math.min(W,H)/28)),lh=fs*1.35,pad=14;
+  const font=getComputedStyle(document.documentElement).getPropertyValue('--mil');
+  g.textBaseline='top';
+  const put=(lines,x,y,al,size)=>{if(!lines.length)return;g.font=`${size||fs}px ${font}`;g.textAlign=al;
+    // 어떤 배경에서도 읽히도록 반투명 판
+    const w=Math.max(...lines.map(t=>g.measureText(t.s||t).width)),px=8,x0=al==='left'?x-px:al==='right'?x-w-px:x-w/2-px;
+    g.fillStyle='rgba(16,18,11,.62)';g.beginPath();g.roundRect?g.roundRect(x0,y-5,w+px*2,lines.length*lh+6,6):g.rect(x0,y-5,w+px*2,lines.length*lh+6);g.fill();
+    g.shadowColor='rgba(0,0,0,.9)';g.shadowBlur=2;
+    lines.forEach((t,i)=>{g.globalAlpha=t.dim?0.75:1;g.fillStyle=t.warn?'#e0a040':'#d8cc9c';g.fillText(t.s||t,x,y+i*lh)});g.globalAlpha=1;g.shadowBlur=0};
+  const v=Math.round(S.cy/STEP),h=Math.round(S.cx/STEP);
+  const scope=[`MAG ${S.mag.toFixed(1)}X   ZERO ${v>=0?'▲':'▼'}${Math.abs(v)} ${h>=0?'▶':'◀'}${Math.abs(h)}`,{s:RETS[S.ret][0],dim:1}];
+  let gps=[],wind=[];
+  if(S.geo){
+    if(geo.lat==null)gps=[{s:geo.err||'GPS 찾는 중…',warn:1}];
+    else{
+      const alt=geo.alt!=null?`ALT ${Math.round(geo.alt)}m (GPS)`:wx.elev!=null?`ALT ${Math.round(wx.elev)}m (지형)`:'ALT --';
+      gps=[`MGRS ${toMGRS(geo.lat,geo.lon)}`,{s:`${Math.abs(geo.lat).toFixed(5)}°${geo.lat>=0?'N':'S'} ${Math.abs(geo.lon).toFixed(5)}°${geo.lon>=0?'E':'W'}  ±${Math.round(geo.acc)}m`,dim:1},alt];
+    }
+    if(wx.spd==null)wind=[{s:wx.err||(geo.lat==null?'바람: 위치 대기 중':'바람 정보 불러오는 중…'),warn:1}];
+    else{
+      wind=[`WIND ${wx.spd.toFixed(1)}m/s ${dirName(wx.dir)}풍 ${Math.round(wx.dir)}°`,{s:`GUST ${wx.gust!=null?wx.gust.toFixed(1):'-'}m/s`,dim:1}];
+      if(hdg!=null){const r=(wx.dir-hdg)*Math.PI/180,cr=wx.spd*Math.sin(r),hd=wx.spd*Math.cos(r);
+        wind.push(`측풍 ${Math.abs(cr)<.05?'0':(cr>0?'← ':'→ ')+Math.abs(cr).toFixed(1)}  ${Math.abs(hd)<.05?'앞뒤바람 0':(hd>0?'맞바람 ':'뒷바람 ')+Math.abs(hd).toFixed(1)}`);
+        wind.push({s:`HDG ${Math.round(hdg)}° ${dirName(hdg)}`,dim:1});
+      }else wind.push({s:'HDG --- (나침반 없음)',dim:1});
+    }
+  }
+  const cr=fs*2.1;
+  if(H>W){ // 세로
+    put(gps,pad,70,'left');
+    put(scope,W/2,H/2+R+rw*2+fs*.6,'center');
+    if(wind.length){put(wind,pad,H-pad-wind.length*lh,'left',Math.round(fs*.95));if(wx.spd!=null)rose(g,W-pad-cr,H-pad-cr,cr,fs)}
+  }else{ // 가로
+    put(gps,pad,pad,'left',Math.round(fs*.9));
+    put(scope,pad,H-pad-scope.length*lh,'left',Math.round(fs*.9));
+    if(wind.length){put(wind,W-pad,H-pad-wind.length*lh,'right',Math.round(fs*.9));if(wx.spd!=null)rose(g,W-pad-cr,H-pad-wind.length*lh-cr-10,cr,fs)}
+  }
 }
+// 나침반: 위쪽 = 조준 방향(나침반 있을 때) 또는 북쪽. 화살표 = 바람이 불어가는 방향
+function rose(g,x,y,r,fs){
+  const up=hdg!=null?hdg:0;
+  g.save();g.translate(x,y);
+  g.fillStyle='rgba(21,23,15,.75)';g.strokeStyle='#8d8766';g.lineWidth=1.5;g.beginPath();g.arc(0,0,r,0,Math.PI*2);g.fill();g.stroke();
+  for(let i=0;i<8;i++){const t=(i*45-up)*Math.PI/180;g.beginPath();g.moveTo(Math.sin(t)*r*.82,-Math.cos(t)*r*.82);g.lineTo(Math.sin(t)*r,-Math.cos(t)*r);g.stroke()}
+  const nt=(-up)*Math.PI/180;g.fillStyle='#e0a040';g.font=`${Math.round(fs*.7)}px sans-serif`;g.textAlign='center';g.textBaseline='middle';
+  g.fillText('N',Math.sin(nt)*r*.6,-Math.cos(nt)*r*.6);
+  const t=(wx.dir+180-up)*Math.PI/180;g.rotate(t);
+  g.strokeStyle=g.fillStyle='#c2b280';g.lineWidth=2.5;g.beginPath();g.moveTo(0,r*.55);g.lineTo(0,-r*.4);g.stroke();
+  g.beginPath();g.moveTo(0,-r*.7);g.lineTo(-r*.22,-r*.3);g.lineTo(r*.22,-r*.3);g.closePath();g.fill();
+  g.restore();
+}
+// WGS84 → MGRS (1m)
+function toMGRS(lat,lon){
+  if(lat<-80||lat>84)return '극지방';
+  let zone=Math.floor((lon+180)/6)+1;
+  if(lat>=56&&lat<64&&lon>=3&&lon<12)zone=32;
+  if(lat>=72){if(lon>=0&&lon<9)zone=31;else if(lon>=9&&lon<21)zone=33;else if(lon>=21&&lon<33)zone=35;else if(lon>=33&&lon<42)zone=37}
+  const a=6378137,f=1/298.257223563,k0=.9996,e2=f*(2-f),ep=e2/(1-e2),d=Math.PI/180;
+  const p=lat*d,l=(lon-((zone-1)*6-180+3))*d,sp=Math.sin(p),cp=Math.cos(p),tp=Math.tan(p);
+  const N=a/Math.sqrt(1-e2*sp*sp),T=tp*tp,C=ep*cp*cp,A=cp*l,e4=e2*e2,e6=e4*e2;
+  const M=a*((1-e2/4-3*e4/64-5*e6/256)*p-(3*e2/8+3*e4/32+45*e6/1024)*Math.sin(2*p)+(15*e4/256+45*e6/1024)*Math.sin(4*p)-(35*e6/3072)*Math.sin(6*p));
+  const E=k0*N*(A+(1-T+C)*A**3/6+(5-18*T+T*T+72*C-58*ep)*A**5/120)+500000;
+  let Nn=k0*(M+N*tp*(A*A/2+(5-T+9*C+4*C*C)*A**4/24+(61-58*T+T*T+600*C-330*ep)*A**6/720));if(lat<0)Nn+=1e7;
+  const band='CDEFGHJKLMNPQRSTUVWXX'[Math.floor((lat+80)/8)];
+  const col=['ABCDEFGH','JKLMNPQR','STUVWXYZ'][(zone-1)%3][Math.floor(E/1e5)-1];
+  const row='ABCDEFGHJKLMNPQRSTUV'[(Math.floor(Nn/1e5)+(zone%2===0?5:0))%20];
+  const z5=n=>String(Math.floor(n%1e5)).padStart(5,'0');
+  return `${zone}${band} ${col}${row} ${z5(E)} ${z5(Nn)}`;
+}
+
+/* ---------- 배경 무늬 (반복 타일을 코드로 생성) ---------- */
+const TN=384;
+function rng(seed){return()=>(seed=(seed*16807)%2147483647)/2147483647}
+// 타일 경계에서 끊기지 않도록 9칸에 같은 모양을 찍는다
+const wrap=(f)=>{for(const ox of[-TN,0,TN])for(const oy of[-TN,0,TN])f(ox,oy)};
+function blob(q,x,y,r,col,rnd,parts=6,sq=1){ // 여러 타원을 겹친 불규칙한 얼룩
+  const P=[];for(let i=0;i<parts;i++)P.push([(rnd()-.5)*r*1.6,(rnd()-.5)*r*sq,r*(.35+rnd()*.5),r*(.25+rnd()*.35)*sq,rnd()*Math.PI]);
+  q.fillStyle=col;wrap((ox,oy)=>{q.beginPath();P.forEach(([a,b,rx,ry,t])=>{q.moveTo(x+ox+a+rx,y+oy+b);q.ellipse(x+ox+a,y+oy+b,rx,ry,t,0,Math.PI*2)});q.fill()});
+}
+function grain(q,amt,rnd){const id=q.getImageData(0,0,TN,TN),d=id.data;for(let i=0;i<d.length;i+=4){const n=(rnd()-.5)*amt;d[i]+=n;d[i+1]+=n;d[i+2]+=n}q.putImageData(id,0,0)}
+function noiseGrid(rnd,cells){ // 이어지는 값 노이즈
+  const g=[];for(let i=0;i<cells*cells;i++)g.push(rnd());
+  return(x,y)=>{const fx=x/TN*cells,fy=y/TN*cells,x0=Math.floor(fx),y0=Math.floor(fy),tx=fx-x0,ty=fy-y0,
+    G=(a,b)=>g[((b%cells+cells)%cells)*cells+((a%cells+cells)%cells)],s=t=>t*t*(3-2*t);
+    const a=G(x0,y0)+(G(x0+1,y0)-G(x0,y0))*s(tx),b=G(x0,y0+1)+(G(x0+1,y0+1)-G(x0,y0+1))*s(tx);return a+(b-a)*s(ty)}}
+const BGS=[
+ {n:'멀티캠',f:(q,r)=>{q.fillStyle='#b6a27c';q.fillRect(0,0,TN,TN);q.filter='blur(4px)';
+   for(let i=0;i<26;i++)blob(q,r()*TN,r()*TN,30+r()*40,['#9c9a6c','#c8b892','#8a7f55'][i%3],r);
+   q.filter='blur(1.5px)';for(let i=0;i<34;i++)blob(q,r()*TN,r()*TN,14+r()*22,['#6f6b42','#7a5f3e'][i%2],r,5);
+   q.filter='none';for(let i=0;i<60;i++)blob(q,r()*TN,r()*TN,3+r()*7,['#3f3122','#e0d4b0'][i%2],r,3)}},
+ {n:'우드랜드',f:(q,r)=>{q.fillStyle='#6f7a42';q.fillRect(0,0,TN,TN);
+   for(let i=0;i<16;i++)blob(q,r()*TN,r()*TN,40+r()*40,'#6b4a2c',r,7,.7);
+   for(let i=0;i<16;i++)blob(q,r()*TN,r()*TN,36+r()*36,'#34422a',r,7,.7);
+   for(let i=0;i<22;i++)blob(q,r()*TN,r()*TN,12+r()*20,'#1c1c17',r,5,.5)}},
+ {n:'베트남\n스트라이프',f:(q,r)=>{q.fillStyle='#7d7a52';q.fillRect(0,0,TN,TN);
+   const stripe=(col,th)=>{const y=r()*TN,x=r()*TN,len=110+r()*170,pts=[],n=16;
+     for(let i=0;i<=n;i++){const px=x+len*i/n,w=th*Math.sin(Math.PI*i/n)*(.6+r()*.7);pts.push([px,y+(r()-.5)*4-w,y+(r()-.5)*4+w*.8])}
+     q.fillStyle=col;wrap((ox,oy)=>{q.beginPath();pts.forEach(([px,t],i)=>i?q.lineTo(px+ox,t+oy):q.moveTo(px+ox,t+oy));for(let i=pts.length-1;i>=0;i--)q.lineTo(pts[i][0]+ox,pts[i][2]+oy);q.fill()})};
+   for(let i=0;i<34;i++)stripe('#3f4f2c',7+r()*8);for(let i=0;i<46;i++)stripe('#17170f',4+r()*7)}},
+ {n:'마팻',f:(q,r)=>{const A=noiseGrid(r,6),B=noiseGrid(r,16),C=noiseGrid(r,40),px=6;
+   for(let y=0;y<TN;y+=px)for(let x=0;x<TN;x+=px){const v=A(x,y)*.55+B(x,y)*.3+C(x,y)*.15;
+     q.fillStyle=v<.34?'#1f1f19':v<.47?'#4b3b29':v<.6?'#56653a':'#8c7e5b';q.fillRect(x,y,px,px)}}},
+ {n:'플랙탄',f:(q,r)=>{q.fillStyle='#8a8a5e';q.fillRect(0,0,TN,TN);
+   const cl=(col,cnt,rad)=>{for(let k=0;k<cnt;k++){const cx=r()*TN,cy=r()*TN,sp=18+r()*26,n=16+r()*24|0;q.fillStyle=col;
+     for(let i=0;i<n;i++){const x=cx+(r()-.5)*sp*2,y=cy+(r()-.5)*sp*2,rr=1.8+r()*rad;wrap((ox,oy)=>{q.beginPath();q.arc(x+ox,y+oy,rr,0,Math.PI*2);q.fill()})}}};
+   cl('#6b7b3f',26,4);cl('#3a4a2a',30,4.5);cl('#5c3f2b',20,4);cl('#1a1a15',22,3)}},
+ {n:'사막 3색',f:(q,r)=>{q.fillStyle='#cdb68e';q.fillRect(0,0,TN,TN);
+   for(let i=0;i<14;i++)blob(q,r()*TN,r()*TN,55+r()*50,'#a98c69',r,8,.5);
+   for(let i=0;i<12;i++)blob(q,r()*TN,r()*TN,34+r()*36,'#7a6248',r,7,.45)},light:1},
+ {n:'검정',f:q=>{q.fillStyle='#0c0c0b';q.fillRect(0,0,TN,TN)}},
+ {n:'흰색',f:q=>{q.fillStyle='#e8e7e2';q.fillRect(0,0,TN,TN)},light:1},
+];
+const tiles={};
+function tile(i){if(tiles[i])return tiles[i];const c=document.createElement('canvas');c.width=c.height=TN;const q=c.getContext('2d'),r=rng(7+i*101);
+  BGS[i].f(q,r);grain(q,10,r);return tiles[i]=c}
+function camo(g){return g.createPattern(tile(S.bg),'repeat')}
 
 function geom(){
   // 실제 스코프처럼: 십자선은 가운데에 두고, 카메라 화면을 밀어서 영점을 맞춘다.
   // 화면을 더 밀면 가장자리 검은 부분이 보일 때만 남은 만큼 십자선을 움직인다.
-  const W=innerWidth,H=innerHeight,short=Math.min(W,H),z=ZOOMS[S.z];
+  const W=innerWidth,H=innerHeight,short=Math.min(W,H),z=S.mag,dz=z/hwZ;
   const dx=S.cx*short*z, dy=-S.cy*short*z;
   const vw=cam.videoWidth||W, vh=cam.videoHeight||H, sc=Math.max(W/vw,H/vh);
-  const dw=vw*sc*z, dh=vh*sc*z, R=short*.48;
+  const dw=vw*sc*dz, dh=vh*sc*dz, R=short*.48;
   const limX=Math.max(0,dw/2-(S.vig?R:W/2)), limY=Math.max(0,dh/2-(S.vig?R:H/2));
   const cl=(v,l)=>Math.max(-l,Math.min(l,v));
   const tx=-cl(dx,limX), ty=-cl(dy,limY);
-  return {W,H,short,z,tx,ty,x:W/2+dx+tx,y:H/2+dy+ty};
+  return {W,H,short,z,dz,tx,ty,x:W/2+dx+tx,y:H/2+dy+ty};
 }
 function draw(){
-  const d=devicePixelRatio||1,{W,H,short,x,y,tx,ty}=geom();
+  const d=devicePixelRatio||1,{W,H,short,x,y,tx,ty,dz}=geom();
   if(cv.width!==Math.round(W*d)||cv.height!==Math.round(H*d)){cv.width=Math.round(W*d);cv.height=Math.round(H*d)}
   ctx.setTransform(d,0,0,d,0,0);
   const R=S.vig?short*.48:short*.5;
   paint(ctx,W,H,x,y,R,S.col,Math.max(1.2,short/420),S.vig);
-  cam.style.transform=`translate(${tx}px,${ty}px) scale(${ZOOMS[S.z]})`+(curFacing==='user'?' scaleX(-1)':'');
-  $('zoom').textContent=ZOOMS[S.z].toFixed(1)+'×';
+  cam.style.transform=`translate(${tx}px,${ty}px) scale(${dz})`+(curFacing==='user'?' scaleX(-1)':'');
+  $('zoom').textContent=S.mag.toFixed(1)+'×';
+  $('hwz').classList.toggle('on',S.hw);$('hwz').style.display=hwCap?'':'none';
   const v=Math.round(S.cy/STEP),h=Math.round(S.cx/STEP);
   $('zero').textContent=`상하 ${v===0?'0':(v>0?'▲ '+v:'▼ '+(-v))}클릭 · 좌우 ${h===0?'0':(h>0?'▶ '+h:'◀ '+(-h))}클릭`;
-  $('vig').classList.toggle('on',S.vig);
+  $('vig').classList.toggle('on',S.vig);$('geo').classList.toggle('on',S.geo);
   $('touch').classList.toggle('on',touchMode);
   $('hint').style.display=touchMode?'block':'none';
-  document.querySelectorAll('#rets button').forEach((b,i)=>b.classList.toggle('on',i===S.ret));
+  document.querySelectorAll('#rets button,#rgrid button').forEach(b=>b.classList.toggle('on',+b.dataset.i===S.ret));
+  document.querySelectorAll('#bgs button').forEach((b,i)=>b.classList.toggle('on',i===S.bg));
   document.querySelectorAll('#cols button').forEach((b,i)=>b.classList.toggle('on',i===S.col));
 }
 
 /* ---------- reticle & colour pickers ---------- */
-$('rets').innerHTML=RETS.map((r,i)=>`<button data-i="${i}"><canvas width="88" height="88"></canvas>${r[0]}</button>`).join('');
-function thumbs(){document.querySelectorAll('#rets canvas').forEach((c,i)=>{const g=c.getContext('2d');const keep=S.ret;S.ret=i;
-  g.fillStyle='#222';paint(g,88,88,44,44,40,S.col===2?3:S.col,1.6,false);S.ret=keep})}
+const rhtml=RETS.map((r,i)=>`<button data-i="${i}"><canvas class="rt" width="124" height="124"></canvas>${r[0]}</button>`).join('');
+$('rets').innerHTML=rhtml;$('rgrid').innerHTML=rhtml;
+$('bgs').innerHTML=BGS.map((b,i)=>`<button data-i="${i}"><canvas class="bt" width="88" height="88"></canvas>${b.n.replace('\n','<br>')}</button>`).join('');
+document.querySelectorAll('#bgs canvas').forEach((c,i)=>{const g=c.getContext('2d');g.drawImage(tile(i),0,0,TN,TN,0,0,88,88)});
+$('bgs').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.bg=+b.dataset.i;save();draw()};
+function thumbs(){document.querySelectorAll('canvas.rt').forEach((c,j)=>{const i=j%RETS.length,g=c.getContext('2d');const keep=S.ret;S.ret=i;
+  g.clearRect(0,0,124,124);paint(g,124,124,62,62,58,S.col===2?3:S.col,2.2,false);S.ret=keep})}
 $('rets').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.ret=+b.dataset.i;save();draw()};
+$('rgrid').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.ret=+b.dataset.i;save();draw();$('rpick').classList.remove('open');toast(RETS[S.ret][0])};
+$('rclose').onclick=()=>$('rpick').classList.remove('open');
+$('rpick').onclick=e=>{if(e.target.id==='rpick')$('rpick').classList.remove('open')};
 $('cols').innerHTML=COLORS.map((c,i)=>`<button class="sw" data-i="${i}" aria-label="${c[1]}" style="background:${c[0]}"></button>`).join('');
 $('cols').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.col=+b.dataset.i;save();thumbs();draw()};
 
@@ -229,38 +359,109 @@ function nudge(dx,dy){S.cx=Math.max(-LIM,Math.min(LIM,+(S.cx+dx*STEP).toFixed(4)
 });
 $('rs').onclick=()=>{S.cx=0;S.cy=0;save();draw()};
 $('touch').onclick=()=>{touchMode=!touchMode;if(touchMode)$('panel').classList.remove('open');draw()};
-$('tap').onpointerdown=e=>{
-  if(!touchMode)return;
-  const {W,H,short,z,tx,ty}=geom();
-  S.cx=+((e.clientX-W/2-tx)/(short*z)).toFixed(4);S.cy=+(-(e.clientY-H/2-ty)/(short*z)).toFixed(4);
-  S.cx=Math.max(-LIM,Math.min(LIM,S.cx));S.cy=Math.max(-LIM,Math.min(LIM,S.cy));
-  touchMode=false;save();draw();$('panel').classList.add('open');
+/* ---------- 손가락 줌 (두 손가락 벌리기/오므리기) + 터치 영점 ---------- */
+const pts=new Map();let pd0=0,pm0=1;
+const pdist=()=>{const [a,b]=[...pts.values()];return Math.hypot(a.x-b.x,a.y-b.y)};
+const tap=$('tap');
+tap.onpointerdown=e=>{
+  pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pts.size===1&&touchMode){
+    const {W,H,short,z,tx,ty}=geom();
+    S.cx=+((e.clientX-W/2-tx)/(short*z)).toFixed(4);S.cy=+(-(e.clientY-H/2-ty)/(short*z)).toFixed(4);
+    S.cx=Math.max(-LIM,Math.min(LIM,S.cx));S.cy=Math.max(-LIM,Math.min(LIM,S.cy));
+    touchMode=false;save();draw();$('panel').classList.add('open');return;
+  }
+  if(pts.size===2){pd0=pdist();pm0=S.mag}
 };
+tap.onpointermove=e=>{
+  if(!pts.has(e.pointerId))return;
+  pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pts.size>=2&&pd0>0)setMag(pm0*pdist()/pd0);
+};
+tap.onpointerup=tap.onpointercancel=tap.onpointerleave=e=>{pts.delete(e.pointerId);if(pts.size<2){if(pd0)save();pd0=0}};
+tap.addEventListener('wheel',e=>{e.preventDefault();setMag(S.mag*Math.exp(-e.deltaY*.002));save()},{passive:false});
+
+/* ---------- 배율 ---------- */
+let hwZ=1,hwCap=null,hwBusy=false,hwDirty=false;
+const maxMag=()=>hwCap&&S.hw?Math.max(12,Math.min(30,hwCap.max*4)):12;
+function setMag(v){S.mag=Math.round(Math.max(1,Math.min(maxMag(),v))*10)/10;applyHw();draw()}
+function applyHw(){
+  const tr=stream&&stream.getVideoTracks()[0];
+  if(!tr||!hwCap||!S.hw){if(hwZ!==1&&tr&&hwCap){hwZ=1;tr.applyConstraints({advanced:[{zoom:hwCap.min}]}).catch(()=>{})}hwZ=1;return}
+  if(hwBusy){hwDirty=true;return}
+  hwBusy=true;const want=Math.max(hwCap.min,Math.min(hwCap.max,S.mag));
+  tr.applyConstraints({advanced:[{zoom:want}]})
+    .then(()=>{hwZ=Math.max(1,tr.getSettings().zoom||want)})
+    .catch(()=>{hwCap=null;hwZ=1})
+    .finally(()=>{hwBusy=false;draw();if(hwDirty){hwDirty=false;applyHw()}});
+}
 
 /* ---------- controls ---------- */
 let tt;function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('show'),1200)}
-$('rnext').onclick=()=>{S.ret=(S.ret+1)%RETS.length;save();draw();toast(RETS[S.ret][0])};
+$('rnext').onclick=()=>{$('panel').classList.remove('open');$('rpick').classList.toggle('open')};
 $('menu').onclick=()=>{$('panel').classList.toggle('open');touchMode=false;draw()};
 $('close').onclick=()=>$('panel').classList.remove('open');
-$('zoom').onclick=()=>{S.z=(S.z+1)%ZOOMS.length;save();draw()};
+$('zoom').onclick=()=>{const n=PRESETS.find(p=>p>S.mag+.05);setMag(n||1);save();toast(S.mag.toFixed(1)+'×')};
+$('hwz').onclick=()=>{S.hw=!S.hw;save();applyHw();setMag(S.mag);toast(S.hw?'카메라 자체 줌 켬':'카메라 자체 줌 끔')};
 $('vig').onclick=()=>{S.vig=!S.vig;save();draw()};
 $('fs').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else{await document.documentElement.requestFullscreen({navigationUI:'hide'})}}catch(e){}};
+
+/* ---------- GPS · 바람 · 나침반 ---------- */
+let geo={lat:null,lon:null,acc:null,alt:null,err:null},wx={spd:null,dir:null,gust:null,elev:null,t:0,at:null,busy:false,err:null},hdg=null,geoId=null,lastHd=0;
+function km(a,b){const d=Math.PI/180,x=(b.lon-a.lon)*d*Math.cos((a.lat+b.lat)*d/2),y=(b.lat-a.lat)*d;return Math.hypot(x,y)*6371}
+function startGeo(){
+  if(geoId!=null){navigator.geolocation.clearWatch(geoId);geoId=null}
+  if(!S.geo)return draw();
+  if(!navigator.geolocation){geo.err='이 기기는 위치를 쓸 수 없어요';return draw()}
+  geoId=navigator.geolocation.watchPosition(p=>{
+    const c=p.coords;Object.assign(geo,{lat:c.latitude,lon:c.longitude,acc:c.accuracy,alt:c.altitude,err:null});getWx();draw();
+  },e=>{geo.err=e.code===1?'위치 권한이 꺼져 있어요':'GPS 신호 찾는 중…';draw()},{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
+}
+async function getWx(force){
+  if(!S.geo||geo.lat==null||wx.busy)return;
+  if(!force&&wx.at&&Date.now()-wx.t<600000&&km(wx.at,geo)<2)return;
+  wx.busy=true;
+  try{
+    const u=`https://api.open-meteo.com/v1/forecast?latitude=${geo.lat.toFixed(4)}&longitude=${geo.lon.toFixed(4)}&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=ms`;
+    const r=await fetch(u);if(!r.ok)throw 0;const j=await r.json(),c=j.current;
+    Object.assign(wx,{spd:+c.wind_speed_10m,dir:+c.wind_direction_10m,gust:c.wind_gusts_10m!=null?+c.wind_gusts_10m:null,elev:j.elevation!=null?+j.elevation:null,t:Date.now(),at:{lat:geo.lat,lon:geo.lon},err:null});
+  }catch(e){if(wx.spd==null)wx.err='바람 정보 없음 (인터넷 필요)';wx.t=Date.now()-540000}
+  wx.busy=false;draw();
+}
+setInterval(()=>getWx(),60000);
+// 후면 카메라가 향하는 나침반 방향
+function camHeading(al,be,ga){
+  const d=Math.PI/180,x=be*d,y=ga*d,z=al*d,cX=Math.cos(x),cY=Math.cos(y),cZ=Math.cos(z),sX=Math.sin(x),sY=Math.sin(y),sZ=Math.sin(z);
+  const Vx=-cZ*sY-sZ*sX*cY,Vy=-sZ*sY+cZ*sX*cY;
+  return ((Math.atan2(Vx,Vy)/d)+360)%360;
+}
+addEventListener('deviceorientationabsolute',e=>{
+  if(!S.geo||e.alpha==null)return;
+  const h=camHeading(e.alpha,e.beta,e.gamma);
+  if(hdg==null)hdg=h;else{let dd=((h-hdg+540)%360)-180;hdg=(hdg+dd*.2+360)%360}
+  const n=performance.now();if(n-lastHd>120){lastHd=n;draw()}
+});
+$('geo').onclick=()=>{S.geo=!S.geo;save();if(!S.geo)hdg=null;startGeo();toast(S.geo?'위치·바람 표시 켬':'위치·바람 표시 끔')};
 
 /* ---------- camera ---------- */
 let curFacing='environment', devices=[];
 function showMsg(t,p){$('msgT').textContent=t;$('msgP').textContent=p||'';$('msg').style.display='flex'}
+let noPtz=false;
 async function start(){
   if(stream)stream.getTracks().forEach(t=>t.stop());
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){showMsg('이 환경에서는 카메라를 쓸 수 없어요','https 주소나 스코프 앱 안에서 열어 주세요.');return}
-  const v={width:{ideal:1920},height:{ideal:1080}};
+  const v={width:{ideal:2560},height:{ideal:1440}};if(!noPtz)v.zoom=true;
   if(S.dev)v.deviceId={exact:S.dev};else v.facingMode={ideal:'environment'};
   try{stream=await navigator.mediaDevices.getUserMedia({video:v,audio:false})}
   catch(e){
+    if(!noPtz){noPtz=true;return start()}
     if(S.dev){S.dev=null;save();return start()}
     showMsg('카메라를 켤 수 없어요',e.name==='NotAllowedError'?'카메라 권한을 허용해 주세요. (설정 → 앱 → 스코프 → 권한)':String(e.message||e.name));return;
   }
   cam.srcObject=stream;$('msg').style.display='none';
-  const st=stream.getVideoTracks()[0].getSettings();curFacing=st.facingMode||'environment';
+  const tr0=stream.getVideoTracks()[0],st=tr0.getSettings();curFacing=st.facingMode||'environment';
+  hwZ=1;hwCap=null;try{const c=tr0.getCapabilities&&tr0.getCapabilities().zoom;if(c&&c.max>c.min)hwCap=c}catch(e){}
+  applyHw();
   try{devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput')}catch(e){}
   $('flip').style.display=devices.length>1?'':'none';
   draw();
@@ -271,9 +472,9 @@ $('flip').onclick=()=>{if(devices.length<2)return;const cur=stream&&stream.getVi
 $('retry').onclick=start;
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(!stream||stream.getVideoTracks()[0].readyState!=='live'))start()});
 addEventListener('resize',draw);cam.addEventListener('loadedmetadata',draw);cam.addEventListener('resize',draw);
-thumbs();draw();start();
+thumbs();draw();start();startGeo();
 try{document.fonts.ready.then(draw)}catch(e){}
-window.__scope={S,geom};
+window.__scope={S,geom,geo,wx,toMGRS,setHdg:v=>{hdg=v;draw()}};
 }
 </script>
 </body>
